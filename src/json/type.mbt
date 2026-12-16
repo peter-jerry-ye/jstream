@@ -1,6 +1,8 @@
 // Copyright 2024 peter-jerry-ye
 // SPDX-License-Identifier: MIT
 
+///|
+#derive(Eq, Debug)
 pub enum T {
   ObjectStart
   ObjectEnd
@@ -11,4 +13,9 @@ pub enum T {
   Null
   String(String)
   Number(Double)
-} derive(Eq, Show)
+}
+
+///|
+pub impl Show for T with fn output(self, logger) {
+  logger.write(Repr(self))
+}

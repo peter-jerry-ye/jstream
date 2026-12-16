@@ -1,23 +1,26 @@
 // Copyright 2024 peter-jerry-ye
 // SPDX-License-Identifier: MIT
 
+///|
 priv enum State {
   ExpectValue
-  ExpectString(mut ~state : ParseString, ~buffer : Buffer)
-  ExpectObject(mut ~state : ParseObject)
-  ExpectArray(mut ~state : ParseArray)
-  ExpectTrue(mut ~expectation : ArrayView[Char])
-  ExpectFalse(mut ~expectation : ArrayView[Char])
-  ExpectNull(mut ~expectation : ArrayView[Char])
-  ExpectNumber(mut ~state : ParseNumber, ~buffer : Buffer)
-} derive(Show)
+  ExpectString(mut state~ : ParseString, buffer~ : StringBuilder)
+  ExpectObject(mut state~ : ParseObject)
+  ExpectArray(mut state~ : ParseArray)
+  ExpectTrue(mut expectation~ : ArrayView[Char])
+  ExpectFalse(mut expectation~ : ArrayView[Char])
+  ExpectNull(mut expectation~ : ArrayView[Char])
+  ExpectNumber(mut state~ : ParseNumber, buffer~ : StringBuilder)
+}
 
+///|
 priv enum ParseString {
   ExpectCharPoint
   ExpectEscapedChar
-  ExpectHex(mut ~len : Int, mut ~value : Int)
-} derive(Show)
+  ExpectHex(mut len~ : Int32, mut value~ : Int32)
+}
 
+///|
 priv enum ParseNumber {
   ExpectDigit
   ExpectDigitOrFractionOrExponentOrEnd
@@ -27,29 +30,36 @@ priv enum ParseNumber {
   ExpectExponentSignOrDigit
   ExpectExponentDigit
   ExpectExponentDigitOrEnd
-} derive(Show)
+}
 
+///|
 priv enum ParseObject {
   ExpectEndOrFieldName
   ExpectEndOrNext
   ExpectFieldName
   ExpectFieldValue
-} derive(Show)
+}
 
+///|
 priv enum ParseArray {
   ExpectEndOrNext
   ExpectEndOrValue
-} derive(Show)
+}
 
-priv type! Err Unit
+///|
+priv suberror Err {
+  Err
+}
 
+///|
 fn is_white_space(char : Char) -> Bool {
   match char {
-    '\x20' | '\x0A' | '\x0D' | '\x09' => true
+    ' ' | '\n' | '\r' | '\t' => true
     _ => false
   }
 }
 
+///|
 /// Parses a JSON string and generates an iterator of JSON tokens.
 /// 
 /// # Parameters
@@ -62,110 +72,134 @@ fn is_white_space(char : Char) -> Bool {
 /// 
 /// # Examples
 /// 
-/// ```moonbit
+/// ```mbt check
 /// test "parse" {
-///   #|{
-///   #|  "a":"hello",
-///   #|  "x": [{"b": true}, null, 1.5, false, -0.27e+10]
-///   #|}
-///   .iter()
-///   |> parse
-///   |> collect
-///   |> inspect!(
-///     content=
-///       #|[ObjectStart, String("a"), String("hello"), String("x"), ArrayStart, ObjectStart, String("b"), True, ObjectEnd, Null]
-///     ,
+///   (
+///     #|{
+///     #|  "a":"hello",
+///     #|  "x": [{"b": true}, null, 1.5, false, -0.27e+10]
+///     #|}
+///   ).iter()
+///   |> @json.parse
+///   |> Iter::take(10)
+///   |> Iter::collect
+///   |> debug_inspect(
+///     content=(
+///       #|[
+///       #|  ObjectStart,
+///       #|  String("a"),
+///       #|  String("hello"),
+///       #|  String("x"),
+///       #|  ArrayStart,
+///       #|  ObjectStart,
+///       #|  String("b"),
+///       #|  True,
+///       #|  ObjectEnd,
+///       #|  Null,
+///       #|]
+///     ),
 ///   )
 /// }
 /// ```
 pub fn parse(string : Iter[Char]) -> Iter[T] {
-  Iter::new(
-    fn(f) {
-      let true_str = ['t', 'r', 'u', 'e']
-      let false_str = ['f', 'a', 'l', 's', 'e']
-      let null_str = ['n', 'u', 'l', 'l']
-      let stack = @deque.from_array([ExpectValue])
-      for char in string {
-        try {
-          loop stack.back() {
-            None => raise Err(())
+  let true_str = ['t', 'r', 'u', 'e']
+  let false_str = ['f', 'a', 'l', 's', 'e']
+  let null_str = ['n', 'u', 'l', 'l']
+  let stack = @deque.from_array([ExpectValue])
+  // A number consumes a delimiter that must be processed on the next pull.
+  let mut pending : Char? = None
+  let mut done = false
+  Iter(() => {
+    if done {
+      return None
+    }
+    for ;; {
+      let char = match pending {
+        Some(c) => {
+          pending = None
+          c
+        }
+        None => {
+          guard string.next() is Some(c) else {
+            done = true
+            return None
+          }
+          c
+        }
+      }
+      try {
+        for current = stack.back() {
+          match current {
+            None => raise Err
             Some(ExpectValue) =>
               match char {
                 't' => {
-                  stack.pop_back_exn()
+                  ignore(stack.pop_back())
                   stack.push_back(ExpectTrue(expectation=true_str[1:]))
                 }
                 'f' => {
-                  stack.pop_back_exn()
+                  ignore(stack.pop_back())
                   stack.push_back(ExpectFalse(expectation=false_str[1:]))
                 }
                 'n' => {
-                  stack.pop_back_exn()
+                  ignore(stack.pop_back())
                   stack.push_back(ExpectNull(expectation=null_str[1:]))
                 }
                 '[' => {
-                  stack.pop_back_exn()
-                  match f(ArrayStart) {
-                    IterEnd => raise Err(())
-                    _ => ()
-                  }
+                  ignore(stack.pop_back())
                   stack.push_back(ExpectArray(state=ExpectEndOrValue))
+                  return Some(ArrayStart)
                 }
                 '{' => {
-                  stack.pop_back_exn()
-                  match f(ObjectStart) {
-                    IterEnd => raise Err(())
-                    _ => ()
-                  }
+                  ignore(stack.pop_back())
                   stack.push_back(ExpectObject(state=ExpectEndOrFieldName))
+                  return Some(ObjectStart)
                 }
                 '"' => {
-                  stack.pop_back_exn()
+                  ignore(stack.pop_back())
                   stack.push_back(
-                    ExpectString(state=ExpectCharPoint, buffer=Buffer::new()),
+                    ExpectString(state=ExpectCharPoint, buffer=StringBuilder()),
                   )
                 }
                 '-' => {
-                  stack.pop_back_exn()
-                  let buffer = Buffer::new()
+                  ignore(stack.pop_back())
+                  let buffer = StringBuilder()
                   buffer.write_char('-')
-                  stack.push_back(ExpectNumber(state=ExpectDigit, ~buffer))
+                  stack.push_back(ExpectNumber(state=ExpectDigit, buffer~))
                 }
                 '0' => {
-                  stack.pop_back_exn()
-                  let buffer = Buffer::new()
+                  ignore(stack.pop_back())
+                  let buffer = StringBuilder()
                   buffer.write_char('0')
                   stack.push_back(
-                    ExpectNumber(state=ExpectFractionOrExponentOrEnd, ~buffer),
+                    ExpectNumber(state=ExpectFractionOrExponentOrEnd, buffer~),
                   )
                 }
                 _ =>
                   if char <= '9' && char >= '1' {
-                    stack.pop_back_exn()
-                    let buffer = Buffer::new()
+                    ignore(stack.pop_back())
+                    let buffer = StringBuilder()
                     buffer.write_char(char)
                     stack.push_back(
                       ExpectNumber(
                         state=ExpectDigitOrFractionOrExponentOrEnd,
-                        ~buffer,
+                        buffer~,
                       ),
                     )
-                  } else if is_white_space(char).not() {
-                    raise Err(())
+                  } else if !is_white_space(char) {
+                    raise Err
                   }
               }
-            Some(ExpectString(~state, ~buffer) as expect) =>
+            Some(ExpectString(state~, buffer~) as expect) =>
               match state {
                 ExpectCharPoint =>
                   if char == '\\' {
                     expect.state = ExpectEscapedChar
                   } else if char == '"' {
-                    match f(String(buffer.to_string())) {
-                      IterEnd => raise Err(())
-                      IterContinue => stack.pop_back_exn()
-                    }
-                  } else if char < '\x20' {
-                    raise Err(())
+                    ignore(stack.pop_back())
+                    return Some(String(buffer.to_string()))
+                  } else if char < ' ' {
+                    raise Err
                   } else {
                     buffer.write_char(char)
                   }
@@ -188,7 +222,7 @@ pub fn parse(string : Iter[Char]) -> Iter[T] {
                       expect.state = ExpectCharPoint
                     }
                     'f' => {
-                      buffer.write_char('\x0c')
+                      buffer.write_char('\u000c')
                       expect.state = ExpectCharPoint
                     }
                     'n' => {
@@ -204,7 +238,7 @@ pub fn parse(string : Iter[Char]) -> Iter[T] {
                       expect.state = ExpectCharPoint
                     }
                     'u' => expect.state = ExpectHex(len=4, value=0)
-                    _ => raise Err(())
+                    _ => raise Err
                   }
                 ExpectHex(..) as exp => {
                   if char >= '0' && char <= '9' {
@@ -214,121 +248,113 @@ pub fn parse(string : Iter[Char]) -> Iter[T] {
                   } else if char >= 'A' && char <= 'F' {
                     exp.value = (exp.value << 4) | (char.to_int() - 0x41 + 0xa)
                   } else {
-                    raise Err(())
+                    raise Err
                   }
                   exp.len -= 1
                   if exp.len == 0 {
-                    expect.buffer.write_char(Char::from_int(exp.value))
+                    expect.buffer.write_char(exp.value.unsafe_to_char())
                     expect.state = ExpectCharPoint
                   }
                 }
               }
-            Some(ExpectArray(~state) as expect) =>
+            Some(ExpectArray(state~) as expect) =>
               match state {
                 ExpectEndOrValue =>
                   if char == ']' {
-                    match f(ArrayEnd) {
-                      IterEnd => raise Err(())
-                      _ => stack.pop_back_exn()
-                    }
-                  } else if is_white_space(char).not() {
+                    ignore(stack.pop_back())
+                    return Some(ArrayEnd)
+                  } else if !is_white_space(char) {
                     expect.state = ExpectEndOrNext
                     stack.push_back(ExpectValue)
                     continue stack.back()
                   }
                 ExpectEndOrNext =>
                   if char == ']' {
-                    match f(ArrayEnd) {
-                      IterEnd => raise Err(())
-                      _ => stack.pop_back_exn()
-                    }
+                    ignore(stack.pop_back())
+                    return Some(ArrayEnd)
                   } else if char == ',' {
                     stack.push_back(ExpectValue)
-                  } else if is_white_space(char).not() {
-                    raise Err(())
+                  } else if !is_white_space(char) {
+                    raise Err
                   }
               }
-            Some(ExpectObject(~state) as expect) =>
+            Some(ExpectObject(state~) as expect) =>
               match state {
                 ExpectEndOrFieldName =>
                   if char == '}' {
-                    match f(ObjectEnd) {
-                      IterEnd => raise Err(())
-                      _ => stack.pop_back_exn()
-                    }
+                    ignore(stack.pop_back())
+                    return Some(ObjectEnd)
                   } else if char == '"' {
                     expect.state = ExpectFieldValue
                     stack.push_back(
-                      ExpectString(state=ExpectCharPoint, buffer=Buffer::new()),
+                      ExpectString(
+                        state=ExpectCharPoint,
+                        buffer=StringBuilder(),
+                      ),
                     )
-                  } else if is_white_space(char).not() {
-                    raise Err(())
+                  } else if !is_white_space(char) {
+                    raise Err
                   }
                 ExpectEndOrNext =>
                   if char == '}' {
-                    match f(ObjectEnd) {
-                      IterEnd => raise Err(())
-                      _ => stack.pop_back_exn()
-                    }
+                    ignore(stack.pop_back())
+                    return Some(ObjectEnd)
                   } else if char == ',' {
                     expect.state = ExpectFieldName
-                  } else if is_white_space(char).not() {
-                    raise Err(())
+                  } else if !is_white_space(char) {
+                    raise Err
                   }
                 ExpectFieldName =>
                   if char == '"' {
                     expect.state = ExpectFieldValue
                     stack.push_back(
-                      ExpectString(state=ExpectCharPoint, buffer=Buffer::new()),
+                      ExpectString(
+                        state=ExpectCharPoint,
+                        buffer=StringBuilder(),
+                      ),
                     )
-                  } else if is_white_space(char).not() {
-                    raise Err(())
+                  } else if !is_white_space(char) {
+                    raise Err
                   }
                 ExpectFieldValue =>
                   if char == ':' {
                     expect.state = ExpectEndOrNext
                     stack.push_back(ExpectValue)
-                  } else if is_white_space(char).not() {
-                    raise Err(())
+                  } else if !is_white_space(char) {
+                    raise Err
                   }
               }
-            Some(ExpectTrue(~expectation) as expect) =>
+            Some(ExpectTrue(expectation~) as expect) =>
               if expectation[0] == char {
                 expect.expectation = expectation[1:]
                 if expect.expectation.length() == 0 {
-                  match f(True) {
-                    IterEnd => raise Err(())
-                    _ => stack.pop_back_exn()
-                  }
+                  ignore(stack.pop_back())
+                  return Some(True)
                 }
               } else {
-                raise Err(())
+                raise Err
               }
-            Some(ExpectFalse(~expectation) as expect) =>
+            Some(ExpectFalse(expectation~) as expect) =>
               if expectation[0] == char {
                 expect.expectation = expectation[1:]
                 if expect.expectation.length() == 0 {
-                  match f(False) {
-                    IterEnd => raise Err(())
-                    _ => stack.pop_back_exn()
-                  }
+                  ignore(stack.pop_back())
+                  return Some(False)
                 }
               } else {
-                raise Err(())
+                raise Err
               }
-            Some(ExpectNull(~expectation) as expect) =>
+            Some(ExpectNull(expectation~) as expect) =>
               if expectation[0] == char {
                 expect.expectation = expectation[1:]
                 if expect.expectation.length() == 0 {
-                  match f(Null) {
-                    IterEnd => raise Err(())
-                    _ => stack.pop_back_exn()
-                  }
+                  ignore(stack.pop_back())
+                  return Some(Null)
                 }
               } else {
-                raise Err(())
+                raise Err
               }
-            Some(ExpectNumber(~state, ~buffer) as expect) =>
+            Some(ExpectNumber(state~, buffer~) as expect) =>
               match state {
                 ExpectDigit =>
                   if char == '0' {
@@ -338,7 +364,7 @@ pub fn parse(string : Iter[Char]) -> Iter[T] {
                     buffer.write_char(char)
                     expect.state = ExpectDigitOrFractionOrExponentOrEnd
                   } else {
-                    raise Err(())
+                    raise Err
                   }
                 ExpectDigitOrFractionOrExponentOrEnd =>
                   if char <= '9' && char >= '0' {
@@ -349,18 +375,12 @@ pub fn parse(string : Iter[Char]) -> Iter[T] {
                   } else if char == 'e' || char == 'E' {
                     expect.state = ExpectExponentSignOrDigit
                   } else {
-                    let number = try {
-                      @strconv.parse_double!(buffer.to_string())
-                    } catch {
-                      _ => raise Err(())
+                    let number = @string.parse_double(buffer.to_string()) catch {
+                      _ => raise Err
                     }
-                    match f(Number(number)) {
-                      IterEnd => raise Err(())
-                      _ => {
-                        stack.pop_back_exn()
-                        continue stack.back()
-                      }
-                    }
+                    ignore(stack.pop_back())
+                    pending = Some(char)
+                    return Some(Number(number))
                   }
                 ExpectFractionOrExponentOrEnd =>
                   if char == '.' {
@@ -369,25 +389,19 @@ pub fn parse(string : Iter[Char]) -> Iter[T] {
                   } else if char == 'e' || char == 'E' {
                     expect.state = ExpectExponentSignOrDigit
                   } else {
-                    let number = try {
-                      @strconv.parse_double!(buffer.to_string())
-                    } catch {
-                      _ => raise Err(())
+                    let number = @string.parse_double(buffer.to_string()) catch {
+                      _ => raise Err
                     }
-                    match f(Number(number)) {
-                      IterEnd => raise Err(())
-                      _ => {
-                        stack.pop_back_exn()
-                        continue stack.back()
-                      }
-                    }
+                    ignore(stack.pop_back())
+                    pending = Some(char)
+                    return Some(Number(number))
                   }
                 ExpectFractionDigit =>
                   if char <= '9' && char >= '0' {
                     buffer.write_char(char)
                     expect.state = ExpectFractionDigitOrExponentOrEnd
                   } else {
-                    raise Err(())
+                    raise Err
                   }
                 ExpectFractionDigitOrExponentOrEnd =>
                   if char <= '9' && char >= '0' {
@@ -396,18 +410,12 @@ pub fn parse(string : Iter[Char]) -> Iter[T] {
                     buffer.write_char(char)
                     expect.state = ExpectExponentSignOrDigit
                   } else {
-                    let number = try {
-                      @strconv.parse_double!(buffer.to_string())
-                    } catch {
-                      _ => raise Err(())
+                    let number = @string.parse_double(buffer.to_string()) catch {
+                      _ => raise Err
                     }
-                    match f(Number(number)) {
-                      IterEnd => raise Err(())
-                      _ => {
-                        stack.pop_back_exn()
-                        continue stack.back()
-                      }
-                    }
+                    ignore(stack.pop_back())
+                    pending = Some(char)
+                    return Some(Number(number))
                   }
                 ExpectExponentSignOrDigit =>
                   if char == '-' || char == '+' {
@@ -417,67 +425,78 @@ pub fn parse(string : Iter[Char]) -> Iter[T] {
                     buffer.write_char(char)
                     expect.state = ExpectExponentDigitOrEnd
                   } else {
-                    raise Err(())
+                    raise Err
                   }
                 ExpectExponentDigit =>
                   if char >= '0' && char <= '9' {
                     buffer.write_char(char)
                     expect.state = ExpectExponentDigitOrEnd
                   } else {
-                    raise Err(())
+                    raise Err
                   }
                 ExpectExponentDigitOrEnd =>
                   if char >= '0' && char <= '9' {
                     buffer.write_char(char)
                     expect.state = ExpectExponentDigitOrEnd
                   } else {
-                    let number = try {
-                      @strconv.parse_double!(buffer.to_string())
-                    } catch {
-                      _ => raise Err(())
+                    let number = @string.parse_double(buffer.to_string()) catch {
+                      _ => raise Err
                     }
-                    match f(Number(number)) {
-                      IterEnd => raise Err(())
-                      _ => {
-                        stack.pop_back_exn()
-                        continue stack.back()
-                      }
-                    }
+                    ignore(stack.pop_back())
+                    pending = Some(char)
+                    return Some(Number(number))
                   }
               }
           }
-        } catch {
-          _ => break IterEnd
+          break
         }
-      } else {
-        IterContinue
+      } catch {
+        _ => {
+          done = true
+          return None
+        }
       }
-    },
-  )
+    }
+  })
 }
 
+///|
 test "parse" {
-  #|{
-  #|  "a":"hello",
-  #|  "x": [{"b": true}, null, 1.5, false, -0.27e+10]
-  #|}
-  .iter()
+  (
+    #|{
+    #|  "a":"hello",
+    #|  "x": [{"b": true}, null, 1.5, false, -0.27e+10]
+    #|}
+  ).iter()
   |> parse
-  |> collect
-  |> inspect!(
-    content=
-      #|[ObjectStart, String("a"), String("hello"), String("x"), ArrayStart, ObjectStart, String("b"), True, ObjectEnd, Null, Number(1.5), False, Number(-2.7e9), ArrayEnd, ObjectEnd]
-    ,
-  )
-  #|{
-  #|  "a":"0"
-  #|}
-  .iter()
+  |> Iter::collect
+  |> assert_eq([
+    ObjectStart,
+    String("a"),
+    String("hello"),
+    String("x"),
+    ArrayStart,
+    ObjectStart,
+    String("b"),
+    True,
+    ObjectEnd,
+    Null,
+    Number(1.5),
+    False,
+    Number(-2.7e9),
+    ArrayEnd,
+    ObjectEnd,
+  ])
+  (
+    #|{
+    #|  "a":"0"
+    #|}
+  ).iter()
   |> parse
-  |> collect
-  |> inspect!(
-    content=
+  |> Iter::collect
+  |> debug_inspect(
+    content=(
       #|[ObjectStart, String("a"), String("0"), ObjectEnd]
-    ,
+    ),
   )
 }
