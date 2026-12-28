@@ -15,8 +15,8 @@ priv enum Expected {
 ///|
 priv enum TokenStart {
   Skip
-  Emit(T)
-  Literal(BytesView, T)
+  Emit(Token)
+  Literal(BytesView, Token)
   Quoted
   Numeric
 }
@@ -91,7 +91,7 @@ fn number_continues(ch : Char) -> Bool raise ParseError {
 
 ///|
 // Core sees only a single number or quoted string, never a container.
-fn parse_scalar(text : String) -> T raise ParseError {
+fn parse_scalar(text : String) -> Token raise ParseError {
   let value = @scalar.parse(text) catch { _ => raise InvalidInput }
   match value {
     String(s) => String(s)

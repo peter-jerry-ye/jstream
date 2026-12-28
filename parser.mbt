@@ -8,14 +8,14 @@
 ///
 /// ```mbt check
 /// test {
-///   let tokens = @json.parse("[true,42]".iter()).collect()
+///   let tokens = @jstream.parse("[true,42]".iter()).collect()
 ///   assert_true(tokens is [ArrayStart, True, Number(42.0), ArrayEnd])
 /// }
 /// ```
-pub fn parse(string : Iter[Char]) -> Iter[T] {
+pub fn parse(string : Iter[Char]) -> Iter[Token] {
   let stack = [Value]
   let mut pending : Char? = None
-  fn next_token() -> T raise ParseError {
+  fn next_token() -> Token raise ParseError {
     for ;; {
       let first = match pending {
         Some(ch) => {

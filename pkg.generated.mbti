@@ -1,0 +1,51 @@
+// Generated file, DON'T EDIT IT
+package "moonbit-community/jstream"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn parse(Iter[Char]) -> Iter[Token]
+
+pub fn stringify(Iter[Token]) -> String raise
+
+pub fn stringify_to(Iter[Token], (String) -> Unit raise) -> Unit raise
+
+// Errors
+#derive(@debug.Debug)
+pub suberror ParseError {
+  InvalidInput
+  UnexpectedEof
+  Closed
+}
+
+#derive(@debug.Debug)
+pub suberror StringifyError {
+  InvalidToken
+  IncompleteDocument
+  NonFiniteNumber
+}
+
+// Types and methods
+type Parser
+pub fn Parser::consume(Self, BytesView, (Token) -> Unit) -> Unit raise ParseError
+pub fn Parser::finish(Self, (Token) -> Unit) -> Unit raise ParseError
+pub fn Parser::new() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Token {
+  ObjectStart
+  ObjectEnd
+  ArrayStart
+  ArrayEnd
+  True
+  False
+  Null
+  String(String)
+  Number(Double)
+}
+
+// Type aliases
+
+// Traits

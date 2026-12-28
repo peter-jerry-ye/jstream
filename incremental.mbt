@@ -13,7 +13,7 @@ priv enum Scan {
   OpeningQuote
   Quoted(escaped~ : Bool)
   Numeric
-  Literal(BytesView, T)
+  Literal(BytesView, Token)
 }
 
 ///|
@@ -31,7 +31,7 @@ struct Parser {
 ///
 /// ```mbt check
 /// test {
-///   let parser = @json.Parser::new()
+///   let parser = @jstream.Parser::new()
 ///   let tokens = []
 ///   let emit = token => tokens.push(token)
 ///   parser.consume(b"[true,1", emit)
@@ -47,7 +47,7 @@ pub fn Parser::new() -> Parser {
 
 ///|
 // Borrow a whole scalar directly. Only a split token owns unfinished bytes.
-fn Parser::scalar(self : Parser, tail : BytesView) -> T raise ParseError {
+fn Parser::scalar(self : Parser, tail : BytesView) -> Token raise ParseError {
   let bytes = if self.partial.is_empty() {
     tail
   } else {
@@ -67,7 +67,7 @@ fn Parser::scalar(self : Parser, tail : BytesView) -> T raise ParseError {
 pub fn Parser::consume(
   self : Parser,
   chunk : BytesView,
-  emit : (T) -> Unit,
+  emit : (Token) -> Unit,
 ) -> Unit raise ParseError {
   guard !self.closed else { raise Closed }
   self.closed = true
@@ -147,7 +147,7 @@ pub fn Parser::consume(
 /// Signal EOF. A final number may emit its token here.
 pub fn Parser::finish(
   self : Parser,
-  emit : (T) -> Unit,
+  emit : (Token) -> Unit,
 ) -> Unit raise ParseError {
   guard !self.closed else { raise Closed }
   self.closed = true
