@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 ///|
+/// A structural or scalar event. Object keys are emitted as String tokens.
 #derive(Eq, Debug)
 pub enum T {
   ObjectStart

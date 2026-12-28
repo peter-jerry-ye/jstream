@@ -9,8 +9,19 @@ import {
 pub fn parse(Iter[Char]) -> Iter[T]
 
 // Errors
+#derive(@debug.Debug)
+pub suberror ParseError {
+  InvalidInput
+  UnexpectedEof
+  Closed
+}
 
 // Types and methods
+type Parser
+pub fn Parser::consume(Self, BytesView, (T) -> Unit) -> Unit raise ParseError
+pub fn Parser::finish(Self, (T) -> Unit) -> Unit raise ParseError
+pub fn Parser::new() -> Self
+
 #derive(Eq, @debug.Debug)
 pub enum T {
   ObjectStart
