@@ -1,18 +1,31 @@
 # JStream
 
-Read JSON tokens from UTF-8 chunks or a character iterator. Import
-`"moonbit-community/jstream/json" @jstream` in your package. Both interfaces
-emit the same tokens for valid input. Object keys and string values both emit
-`String`. Numbers use `Double` and can lose precision.
+Read JSON tokens from UTF-8 chunks or a character iterator. Add this import
+to `moon.pkg`.
+
+```moonbit
+import {
+  "moonbit-community/jstream",
+}
+```
+
+Both interfaces emit `@jstream.Token` values. Object keys and string values
+both emit `String`. Numbers use `Double` and can lose precision. Tokens support
+equality and debug output. Use `repr(token)` for diagnostics.
 
 ## Validate a UTF-8 document as chunks arrive
 
-```mbt
-let parser = @jstream.Parser::new()
-let emit = token => println(token)
-parser.consume(b"[true,1", emit)
-parser.consume(b"2]", emit)
-parser.finish(emit)
+```mbt check
+test "count events as they arrive" {
+  let parser = @jstream.Parser::new()
+  let mut count = 0
+  let emit = (_ : @jstream.Token) => count += 1
+  parser.consume(b"[true,1", emit)
+  assert_eq(count, 2)
+  parser.consume(b"2]", emit)
+  parser.finish(emit)
+  assert_eq(count, 4)
+}
 ```
 
 The first call emits `ArrayStart` and `True`. The second emits `Number(12)`
@@ -32,10 +45,11 @@ parser raises `Closed`.
 
 ## Pull tokens from a character iterator
 
-```mbt
-let tokens = @jstream.parse("[true,12]".iter())
-for token in tokens {
-  println(token)
+```mbt check
+test "pull a value" {
+  let tokens : Iter[@jstream.Token] = @jstream.parse("[true,12]".iter())
+  assert_true(tokens.next() is Some(ArrayStart))
+  assert_true(tokens.collect() is [True, Number(12.0), ArrayEnd])
 }
 ```
 

@@ -4,7 +4,7 @@
 ///|
 /// A structural or scalar event. Object keys are emitted as String tokens.
 #derive(Eq, Debug)
-pub enum T {
+pub enum Token {
   ObjectStart
   ObjectEnd
   ArrayStart
@@ -14,9 +14,4 @@ pub enum T {
   Null
   String(String)
   Number(Double)
-}
-
-///|
-pub impl Show for T with fn output(self, logger) {
-  logger.write(Repr(self))
 }

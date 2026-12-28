@@ -1,12 +1,12 @@
 // Generated file, DON'T EDIT IT
-package "moonbit-community/jstream/json"
+package "moonbit-community/jstream"
 
 import {
   "moonbitlang/core/debug",
 }
 
 // Values
-pub fn parse(Iter[Char]) -> Iter[T]
+pub fn parse(Iter[Char]) -> Iter[Token]
 
 // Errors
 #derive(@debug.Debug)
@@ -18,12 +18,12 @@ pub suberror ParseError {
 
 // Types and methods
 type Parser
-pub fn Parser::consume(Self, BytesView, (T) -> Unit) -> Unit raise ParseError
-pub fn Parser::finish(Self, (T) -> Unit) -> Unit raise ParseError
+pub fn Parser::consume(Self, BytesView, (Token) -> Unit) -> Unit raise ParseError
+pub fn Parser::finish(Self, (Token) -> Unit) -> Unit raise ParseError
 pub fn Parser::new() -> Self
 
 #derive(Eq, @debug.Debug)
-pub enum T {
+pub enum Token {
   ObjectStart
   ObjectEnd
   ArrayStart
@@ -34,7 +34,6 @@ pub enum T {
   String(String)
   Number(Double)
 }
-pub impl Show for T
 
 // Type aliases
 
