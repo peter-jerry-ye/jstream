@@ -8,12 +8,23 @@ import {
 // Values
 pub fn parse(Iter[Char]) -> Iter[Token]
 
+pub fn stringify(Iter[Token]) -> String raise
+
+pub fn stringify_to(Iter[Token], (String) -> Unit raise) -> Unit raise
+
 // Errors
 #derive(@debug.Debug)
 pub suberror ParseError {
   InvalidInput
   UnexpectedEof
   Closed
+}
+
+#derive(@debug.Debug)
+pub suberror StringifyError {
+  InvalidToken
+  IncompleteDocument
+  NonFiniteNumber
 }
 
 // Types and methods
@@ -23,7 +34,7 @@ pub fn Parser::finish(Self, (Token) -> Unit) -> Unit raise ParseError
 pub fn Parser::new() -> Self
 
 #derive(Eq, @debug.Debug)
-pub enum Token {
+pub(all) enum Token {
   ObjectStart
   ObjectEnd
   ArrayStart

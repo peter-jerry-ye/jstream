@@ -1,7 +1,7 @@
 # JStream
 
-Read JSON tokens from UTF-8 chunks or a character iterator. Add this import
-to `moon.pkg`.
+Read JSON tokens from UTF-8 chunks or a character iterator, and write them
+back as compact JSON. Add this import to `moon.pkg`.
 
 ```moonbit
 import {
@@ -62,3 +62,45 @@ Both interfaces keep a stack for nested containers and buffer the current
 string or number. Core validates these scalars once complete, so errors can
 surface at the delimiter or EOF. Memory grows with nesting depth and the
 largest scalar. Neither has a configured limit.
+
+## Write one JSON document
+
+Use `stringify` for a complete string, or `stringify_to` to receive fragments
+as tokens are pulled. Both accept an iterator of tokens, including tokens
+that you construct directly.
+
+```mbt check
+test "write generated events" {
+  let events : Array[@jstream.Token] = [
+    ObjectStart, String("ok"), True, ObjectEnd,
+  ]
+  assert_eq(@jstream.stringify(events.iter()), "{\"ok\":true}")
+}
+```
+
+```mbt check
+test "write fragments to a sink" {
+  let out = StringBuilder()
+  let tokens = @jstream.parse("[1, true]".iter())
+  @jstream.stringify_to(tokens, part => out.write_string(part))
+  assert_eq(out.to_string(), "[1,true]")
+}
+```
+
+The writer tracks open containers, inserts separators and escapes strings.
+It preserves member order and duplicate keys. Numbers are formatted from
+their `Double` values, so original spellings can change. A sink may receive
+partial output before an error. If it raises, the error propagates immediately
+and the writer stops pulling tokens.
+
+Each call requires one complete value. Invalid structure raises
+`InvalidToken`, an unfinished or empty stream raises `IncompleteDocument`,
+and NaN or infinity raises `NonFiniteNumber`. Validation covers only the
+tokens supplied. Use the byte parser with `finish` to validate source text
+that could contain trailing values.
+
+## Migrating from the json subpackage
+
+Import `moonbit-community/jstream` at the module root and use
+`@jstream.Token` in place of `@json.T`. Use `repr` for diagnostics and
+`stringify` for JSON output. The token type no longer implements `Show`.

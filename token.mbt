@@ -4,7 +4,7 @@
 ///|
 /// A structural or scalar event. Object keys are emitted as String tokens.
 #derive(Eq, Debug)
-pub enum Token {
+pub(all) enum Token {
   ObjectStart
   ObjectEnd
   ArrayStart
