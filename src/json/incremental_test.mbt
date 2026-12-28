@@ -100,11 +100,47 @@ test "one token can span many chunks without retaining the input" {
 }
 
 ///|
+test "invalid number suffix rejects the scalar before emission" {
+  let p = @json.Parser::new()
+  let out = []
+  let emit = t => out.push(t)
+  p.consume(b"[1,2", emit)
+  try p.consume(b"x]", emit) catch {
+    InvalidInput => ()
+    _ => fail("expected InvalidInput")
+  } noraise {
+    _ => fail("invalid suffix accepted")
+  }
+  assert_true(out is [ArrayStart, Number(1.0)])
+  try p.finish(emit) catch {
+    Closed => ()
+    _ => fail("expected Closed")
+  } noraise {
+    _ => fail("failed parser accepted EOF")
+  }
+}
+
+///|
+test "unfinished containers and strings report unexpected EOF" {
+  for data in [b"[true", b"{\"key\":", b"\"unfinished", b"nu"] {
+    let p = @json.Parser::new()
+    p.consume(data, _ => ())
+    try p.finish(_ => ()) catch {
+      UnexpectedEof => ()
+      _ => fail("expected UnexpectedEof")
+    } noraise {
+      _ => fail("accepted truncated document")
+    }
+  }
+}
+
+///|
 test "reject malformed documents even with one-byte chunks" {
   let bad : ReadOnlyArray[Bytes] = [
     b"", b" ", b"nu", b"nulx", b"true false", b"[", b"[1,]", b"[1 2]", b"{\"x\":}",
     b"{\"x\":1,}", b"{1:true}", b"{\"a\"0}", b"1e", b"01", b"\"\\x\"", b"\"abc",
-    b"\"\\uD800\"", b"\"\xf0\x9f\"", b"\"\n\"",
+    b"\"\\uD800\"", b"\"\\uDC00\"", b"\"\xf0\x9f\"", b"\"\n\"", b"\"\xc0\xaf\"",
+    b"\"\xed\xa0\x80\"", b"\"\xf4\x90\x80\x80\"",
   ]
   for bytes in bad {
     let p = @json.Parser::new()

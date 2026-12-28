@@ -8,17 +8,6 @@ pub suberror ParseError {
 }
 
 ///|
-priv enum Expected {
-  Value
-  FirstElement
-  ArraySeparator
-  FirstKey
-  Key
-  Colon
-  ObjectSeparator
-}
-
-///|
 priv enum Scan {
   Idle
   OpeningQuote
@@ -38,33 +27,38 @@ struct Parser {
 }
 
 ///|
+/// Create a parser for one document. Call `finish` after the last chunk.
+///
+/// ```mbt check
+/// test {
+///   let parser = @json.Parser::new()
+///   let tokens = []
+///   let emit = token => tokens.push(token)
+///   parser.consume(b"[true,1", emit)
+///   assert_true(tokens is [ArrayStart, True])
+///   parser.consume(b"2]", emit)
+///   parser.finish(emit)
+///   assert_true(tokens is [ArrayStart, True, Number(12.0), ArrayEnd])
+/// }
+/// ```
 pub fn Parser::new() -> Parser {
   { stack: [Value], partial: @buffer.Buffer(), scan: Idle, closed: false, }
 }
 
 ///|
-// Only a complete string (including its quotes) or number reaches Core.
-// Containers are never materialized. A split token owns its unfinished bytes.
+// Borrow a whole scalar directly. Only a split token owns unfinished bytes.
 fn Parser::scalar(self : Parser, tail : BytesView) -> T raise ParseError {
-  let text = if self.partial.is_empty() {
-    @utf8.decode(tail) catch {
-      _ => raise InvalidInput
-    }
+  let bytes = if self.partial.is_empty() {
+    tail
   } else {
     self.partial.write_bytesview(tail)
     let bytes = self.partial.to_bytes()
     self.partial.reset()
-    @utf8.decode(bytes) catch {
-      _ => raise InvalidInput
-    }
+    bytes[:]
   }
-  let value = @scalar.parse(text) catch { _ => raise InvalidInput }
+  let text = @utf8.decode(bytes) catch { _ => raise InvalidInput }
   self.scan = Idle
-  match value {
-    String(s) => String(s)
-    Number(n, ..) => Number(n)
-    _ => raise InvalidInput
-  }
+  parse_scalar(text)
 }
 
 ///|
@@ -115,9 +109,8 @@ pub fn Parser::consume(
       }
       Numeric => {
         let end = for j = i; j < chunk.length(); j = j + 1 {
-          match chunk[j] {
-            b'0'..<=b'9' | b'.' | b'e' | b'E' | b'+' | b'-' => ()
-            _ => break j
+          if !number_continues(chunk[j].to_char()) {
+            break j
           }
         } nobreak {
           j
@@ -132,55 +125,18 @@ pub fn Parser::consume(
       }
       Idle => ()
     }
-    if b is (b' ' | b'\t' | b'\r' | b'\n') {
-      continue i + 1
-    }
-    guard self.stack.pop() is Some(expected) else { raise InvalidInput }
-    match (expected, b) {
-      (FirstElement | ArraySeparator, b']') => emit(ArrayEnd)
-      (FirstKey | ObjectSeparator, b'}') => emit(ObjectEnd)
-      (ArraySeparator, b',') => {
-        self.stack.push(ArraySeparator)
-        self.stack.push(Value)
-      }
-      (ObjectSeparator, b',') => self.stack.push(Key)
-      (FirstKey | Key, b'"') => {
-        self.stack.push(Colon)
+    match start_token(self.stack, b.to_char()) {
+      Skip => ()
+      Emit(token) => emit(token)
+      Literal(rest, token) => self.scan = Literal(rest, token)
+      Quoted => {
         self.scan = OpeningQuote
         continue i
       }
-      (Colon, b':') => {
-        self.stack.push(ObjectSeparator)
-        self.stack.push(Value)
+      Numeric => {
+        self.scan = Numeric
+        continue i
       }
-      (FirstElement | Value, _) => {
-        if expected is FirstElement {
-          self.stack.push(ArraySeparator)
-        }
-        match b {
-          b'[' => {
-            self.stack.push(FirstElement)
-            emit(ArrayStart)
-          }
-          b'{' => {
-            self.stack.push(FirstKey)
-            emit(ObjectStart)
-          }
-          b'"' => {
-            self.scan = OpeningQuote
-            continue i
-          }
-          b't' => self.scan = Literal(b"rue", True)
-          b'f' => self.scan = Literal(b"alse", False)
-          b'n' => self.scan = Literal(b"ull", Null)
-          b'-' | b'0'..<=b'9' => {
-            self.scan = Numeric
-            continue i
-          }
-          _ => raise InvalidInput
-        }
-      }
-      _ => raise InvalidInput
     }
     continue i + 1
   }

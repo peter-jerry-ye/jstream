@@ -1,7 +1,11 @@
 # JStream
 
-Tokenize one UTF-8 JSON document as chunks arrive. Import
-`"moonbit-community/jstream/json" @jstream` in your package.
+Read JSON tokens from UTF-8 chunks or a character iterator. Import
+`"moonbit-community/jstream/json" @jstream` in your package. Both interfaces
+emit the same tokens for valid input. Object keys and string values both emit
+`String`. Numbers use `Double` and can lose precision.
+
+## Validate a UTF-8 document as chunks arrive
 
 ```mbt
 let parser = @jstream.Parser::new()
@@ -22,9 +26,25 @@ and `ArrayEnd`. No per-byte calls or intermediate token arrays are required.
   delivered are provisional until `finish` succeeds. Start a new parser after
   an error or successful completion.
 
-The parser tracks nesting and buffers incomplete strings and numbers, not
-whole containers. Core validates complete scalars, so a malformed scalar may
-only be reported at its delimiter or EOF. Memory depends on nesting depth and
-the largest scalar; neither is capped. Object keys and string values both
-emit `String` tokens. The original `parse(Iter[Char])` entry point remains
-available with its original behavior.
+An invalid token or extra root value raises `InvalidInput`. An open container
+or unfinished string at EOF raises `UnexpectedEof`. Reusing a finished or failed
+parser raises `Closed`.
+
+## Pull tokens from a character iterator
+
+```mbt
+let tokens = @jstream.parse("[true,12]".iter())
+for token in tokens {
+  println(token)
+}
+```
+
+`parse` reads on demand and stops after one value. A number can read one
+delimiter ahead. Malformed input ends the iterator silently, leaving earlier
+tokens visible. Use the byte parser and call `finish` when trailing input or
+truncation must be reported.
+
+Both interfaces keep a stack for nested containers and buffer the current
+string or number. Core validates these scalars once complete, so errors can
+surface at the delimiter or EOF. Memory grows with nesting depth and the
+largest scalar. Neither has a configured limit.
